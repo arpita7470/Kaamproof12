@@ -1,0 +1,267 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted administrator lookup document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "grantedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Operational workforce user profile without sensitive PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["admin", "supervisor", "worker", "customer"] },
+        "department": { "type": "string", "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "hourlyRateInr": { "type": "number" },
+        "avatarColor": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "department", "active", "hourlyRateInr", "createdAt", "updatedAt"]
+    },
+    "WorkerShowcaseProfile": {
+      "title": "WorkerShowcaseProfile",
+      "description": "Public professional directory card without PII for Find a Pro discovery.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "category": { "type": "string", "enum": ["Cooling", "Home care", "Repairs", "Moving"] },
+        "specialty": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "area": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bio": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "hourlyRateInr": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewsCount": { "type": "number" },
+        "available": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "avatarBg": { "type": "string", "maxLength": 20 },
+        "sampleBeforeUrl": { "type": "string", "maxLength": 500 },
+        "sampleAfterUrl": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "initials", "category", "specialty", "area", "bio", "hourlyRateInr", "rating", "reviewsCount", "available", "verified", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for employee contact and payout details.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "employeeCode": { "type": "string", "maxLength": 40 },
+        "emergencyContact": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "phone", "upiId", "employeeCode", "updatedAt"]
+    },
+    "FieldTask": {
+      "title": "FieldTask",
+      "description": "Assigned or booked field task requiring GPS check-in and Before/After photo proof prior to escrow payout release.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "maxLength": 60 },
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "siteAddress": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "targetLat": { "type": "number" },
+        "targetLng": { "type": "number" },
+        "geofenceMeters": { "type": "number" },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "maxLength": 100 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["assigned", "in_progress", "pending_verification", "approved_paid", "rejected_reupload"] },
+        "payoutInr": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "beforePhotoUrl": { "type": "string", "maxLength": 500 },
+        "beforePhotoMeta": { "type": "string", "maxLength": 300 },
+        "beforeCapturedAt": { "type": "string", "maxLength": 60 },
+        "beforeLat": { "type": "number" },
+        "beforeLng": { "type": "number" },
+        "beforeDistanceMeters": { "type": "number" },
+        "afterPhotoUrl": { "type": "string", "maxLength": 500 },
+        "afterPhotoMeta": { "type": "string", "maxLength": 300 },
+        "afterCapturedAt": { "type": "string", "maxLength": 60 },
+        "afterLat": { "type": "number" },
+        "afterLng": { "type": "number" },
+        "afterDistanceMeters": { "type": "number" },
+        "workerNotes": { "type": "string", "maxLength": 600 },
+        "reviewNotes": { "type": "string", "maxLength": 600 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "maxLength": 60 },
+        "payoutTxRef": { "type": "string", "maxLength": 80 },
+        "durationMinutes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "siteName", "siteAddress", "targetLat", "targetLng", "geofenceMeters", "assignedToUid", "assignedToName", "createdByUid", "priority", "status", "payoutInr", "dueDate", "createdAt", "updatedAt"]
+    },
+    "WorkerLocation": {
+      "title": "WorkerLocation",
+      "description": "Real-time GPS location beacon for active field employee.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "activeTaskId": { "type": "string", "maxLength": 128 },
+        "activeSiteName": { "type": "string", "maxLength": 120 },
+        "distanceToSiteMeters": { "type": "number" },
+        "geofenceStatus": { "type": "string", "enum": ["on_site", "en_route", "out_of_zone"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "lat", "lng", "accuracyMeters", "geofenceStatus", "updatedAt"]
+    },
+    "GpsLog": {
+      "title": "GpsLog",
+      "description": "Immutable GPS check-in and photo capture telemetry record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "workerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "eventType": { "type": "string", "enum": ["check_in", "before_proof", "after_proof", "periodic_ping"] },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "distanceFromSiteMeters": { "type": "number" },
+        "withinGeofence": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "workerName", "taskId", "eventType", "lat", "lng", "accuracyMeters", "distanceFromSiteMeters", "withinGeofence", "createdAt"]
+    },
+    "PayoutLedger": {
+      "title": "PayoutLedger",
+      "description": "Immutable verified payout release record unlocked after photo proof approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "taskTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "workerUid": { "type": "string", "maxLength": 128 },
+        "workerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "amountInr": { "type": "number" },
+        "txRef": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["released"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "taskId", "taskTitle", "workerUid", "workerName", "amountInr", "txRef", "approvedByUid", "status", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Automated operational notification for task, GPS, proof, and payout events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["task_assigned", "gps_alert", "proof_submitted", "payout_released", "proof_rejected", "system_rule"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientUid", "category", "title", "message", "read", "createdAt"]
+    },
+    "AutomationRule": {
+      "title": "AutomationRule",
+      "description": "Admin-managed rule controlling automated alerts and geofence thresholds.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "trigger": { "type": "string", "enum": ["on_proof_submit", "on_geofence_breach", "on_payout_release", "on_task_overdue", "on_proof_reject"] },
+        "enabled": { "type": "boolean" },
+        "thresholdValue": { "type": "number" },
+        "channel": { "type": "string", "enum": ["in_app_admin", "in_app_worker", "both"] },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "trigger", "enabled", "thresholdValue", "channel", "updatedByUid", "updatedAt"]
+    },
+    "WorkerReview": {
+      "title": "WorkerReview",
+      "description": "Verified customer/admin rating and written feedback for a field worker.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rating": { "type": "number" },
+        "workQualityTag": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "comment": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workerUid", "workerName", "authorUid", "authorName", "rating", "workQualityTag", "comment", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted admin role mapping documents."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Operational workforce directory and RBAC role assignments."
+    },
+    "/worker_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/WorkerShowcaseProfile" },
+      "description": "Public professional directory cards for Find a Pro discovery (PII-free)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "PII-isolated private contact and bank/UPI payout details."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/FieldTask" },
+      "description": "Field work orders with Before/After photo proofs and escrow payout status."
+    },
+    "/worker_locations/{userId}": {
+      "schema": { "$ref": "#/entities/WorkerLocation" },
+      "description": "Live GPS beacons for field personnel."
+    },
+    "/gps_logs/{logId}": {
+      "schema": { "$ref": "#/entities/GpsLog" },
+      "description": "Audit log of GPS check-ins and photo capture coordinates."
+    },
+    "/payouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/PayoutLedger" },
+      "description": "Verified payout releases unlocked upon Before/After photo approval."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Automated alerts and task workflow notifications."
+    },
+    "/automation_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AutomationRule" },
+      "description": "Configurable notification and geofence automation rules."
+    },
+    "/worker_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/WorkerReview" },
+      "description": "Customer and admin feedback ratings submitted for field workers."
+    }
+  }
+}

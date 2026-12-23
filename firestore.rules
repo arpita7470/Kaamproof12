@@ -1,0 +1,431 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Primitive Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email.lower() == 'arpitashukla878@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSupervisor() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'supervisor';
+    }
+
+    function isAdminOrSupervisor() {
+      return isAdmin() || isSupervisor();
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'grantedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'department', 'active', 'hourlyRateInr', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'department', 'active', 'hourlyRateInr', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role in ['admin', 'supervisor', 'worker', 'customer'] &&
+        data.department is string && data.department.size() <= 80 &&
+        data.active is bool &&
+        data.hourlyRateInr is number && data.hourlyRateInr >= 0 && data.hourlyRateInr <= 100000 &&
+        (!('avatarColor' in data) || (data.avatarColor is string && data.avatarColor.size() <= 20)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerShowcase(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'initials', 'category', 'specialty', 'area',
+          'bio', 'hourlyRateInr', 'rating', 'reviewsCount', 'available', 'verified', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'initials', 'category', 'specialty', 'area',
+          'bio', 'hourlyRateInr', 'rating', 'reviewsCount', 'available', 'verified',
+          'avatarBg', 'sampleBeforeUrl', 'sampleAfterUrl', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4 &&
+        data.category in ['Cooling', 'Home care', 'Repairs', 'Moving'] &&
+        data.specialty is string && data.specialty.size() >= 1 && data.specialty.size() <= 80 &&
+        data.area is string && data.area.size() >= 1 && data.area.size() <= 80 &&
+        data.bio is string && data.bio.size() >= 1 && data.bio.size() <= 320 &&
+        data.hourlyRateInr is number && data.hourlyRateInr >= 0 && data.hourlyRateInr <= 100000 &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.reviewsCount is number && data.reviewsCount >= 0 && data.reviewsCount <= 1000000 &&
+        data.available is bool &&
+        data.verified is bool &&
+        (!('avatarBg' in data) || (data.avatarBg is string && data.avatarBg.size() <= 20)) &&
+        (!('sampleBeforeUrl' in data) || (data.sampleBeforeUrl is string && data.sampleBeforeUrl.size() <= 500)) &&
+        (!('sampleAfterUrl' in data) || (data.sampleAfterUrl is string && data.sampleAfterUrl.size() <= 500)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'phone', 'upiId', 'employeeCode', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'upiId', 'employeeCode', 'emergencyContact', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 200 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        data.upiId is string && data.upiId.size() <= 100 &&
+        data.employeeCode is string && data.employeeCode.size() <= 40 &&
+        (!('emergencyContact' in data) || (data.emergencyContact is string && data.emergencyContact.size() <= 120)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFieldTask(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'siteName', 'siteAddress', 'targetLat', 'targetLng',
+          'geofenceMeters', 'assignedToUid', 'assignedToName', 'createdByUid',
+          'priority', 'status', 'payoutInr', 'dueDate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'description', 'category', 'siteName', 'siteAddress',
+          'targetLat', 'targetLng', 'geofenceMeters', 'assignedToUid', 'assignedToName',
+          'createdByUid', 'priority', 'status', 'payoutInr', 'dueDate',
+          'beforePhotoUrl', 'beforePhotoMeta', 'beforeCapturedAt', 'beforeLat', 'beforeLng', 'beforeDistanceMeters',
+          'afterPhotoUrl', 'afterPhotoMeta', 'afterCapturedAt', 'afterLat', 'afterLng', 'afterDistanceMeters',
+          'workerNotes', 'reviewNotes', 'verifiedByUid', 'verifiedAt', 'payoutTxRef', 'durationMinutes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+        data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120 &&
+        data.siteAddress is string && data.siteAddress.size() >= 1 && data.siteAddress.size() <= 240 &&
+        data.targetLat is number && data.targetLat >= -90 && data.targetLat <= 90 &&
+        data.targetLng is number && data.targetLng >= -180 && data.targetLng <= 180 &&
+        data.geofenceMeters is number && data.geofenceMeters >= 25 && data.geofenceMeters <= 50000 &&
+        isValidId(data.assignedToUid) &&
+        data.assignedToName is string && data.assignedToName.size() >= 1 && data.assignedToName.size() <= 100 &&
+        isValidId(data.createdByUid) &&
+        data.priority in ['low', 'medium', 'high', 'urgent'] &&
+        data.status in ['assigned', 'in_progress', 'pending_verification', 'approved_paid', 'rejected_reupload'] &&
+        data.payoutInr is number && data.payoutInr >= 0 && data.payoutInr <= 1000000 &&
+        data.dueDate is string && data.dueDate.size() >= 1 && data.dueDate.size() <= 40 &&
+        (!('beforePhotoUrl' in data) || (data.beforePhotoUrl is string && data.beforePhotoUrl.size() <= 500)) &&
+        (!('beforePhotoMeta' in data) || (data.beforePhotoMeta is string && data.beforePhotoMeta.size() <= 300)) &&
+        (!('beforeCapturedAt' in data) || (data.beforeCapturedAt is string && data.beforeCapturedAt.size() <= 60)) &&
+        (!('beforeLat' in data) || (data.beforeLat is number && data.beforeLat >= -90 && data.beforeLat <= 90)) &&
+        (!('beforeLng' in data) || (data.beforeLng is number && data.beforeLng >= -180 && data.beforeLng <= 180)) &&
+        (!('beforeDistanceMeters' in data) || (data.beforeDistanceMeters is number && data.beforeDistanceMeters >= 0)) &&
+        (!('afterPhotoUrl' in data) || (data.afterPhotoUrl is string && data.afterPhotoUrl.size() <= 500)) &&
+        (!('afterPhotoMeta' in data) || (data.afterPhotoMeta is string && data.afterPhotoMeta.size() <= 300)) &&
+        (!('afterCapturedAt' in data) || (data.afterCapturedAt is string && data.afterCapturedAt.size() <= 60)) &&
+        (!('afterLat' in data) || (data.afterLat is number && data.afterLat >= -90 && data.afterLat <= 90)) &&
+        (!('afterLng' in data) || (data.afterLng is number && data.afterLng >= -180 && data.afterLng <= 180)) &&
+        (!('afterDistanceMeters' in data) || (data.afterDistanceMeters is number && data.afterDistanceMeters >= 0)) &&
+        (!('workerNotes' in data) || (data.workerNotes is string && data.workerNotes.size() <= 600)) &&
+        (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 600)) &&
+        (!('verifiedByUid' in data) || (data.verifiedByUid is string && data.verifiedByUid.size() <= 128)) &&
+        (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 60)) &&
+        (!('payoutTxRef' in data) || (data.payoutTxRef is string && data.payoutTxRef.size() <= 80)) &&
+        (!('durationMinutes' in data) || (data.durationMinutes is number && data.durationMinutes >= 0 && data.durationMinutes <= 100000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerLocation(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'lat', 'lng', 'accuracyMeters', 'geofenceStatus', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'lat', 'lng', 'accuracyMeters', 'activeTaskId', 'activeSiteName', 'distanceToSiteMeters', 'geofenceStatus', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.lat is number && data.lat >= -90 && data.lat <= 90 &&
+        data.lng is number && data.lng >= -180 && data.lng <= 180 &&
+        data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 100000 &&
+        (!('activeTaskId' in data) || (data.activeTaskId is string && data.activeTaskId.size() <= 128)) &&
+        (!('activeSiteName' in data) || (data.activeSiteName is string && data.activeSiteName.size() <= 120)) &&
+        (!('distanceToSiteMeters' in data) || (data.distanceToSiteMeters is number && data.distanceToSiteMeters >= 0)) &&
+        data.geofenceStatus in ['on_site', 'en_route', 'out_of_zone'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGpsLog(data) {
+      return data.keys().hasAll(['id', 'uid', 'workerName', 'taskId', 'eventType', 'lat', 'lng', 'accuracyMeters', 'distanceFromSiteMeters', 'withinGeofence', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'workerName', 'taskId', 'eventType', 'lat', 'lng', 'accuracyMeters', 'distanceFromSiteMeters', 'withinGeofence', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 100 &&
+        isValidId(data.taskId) &&
+        data.eventType in ['check_in', 'before_proof', 'after_proof', 'periodic_ping'] &&
+        data.lat is number && data.lat >= -90 && data.lat <= 90 &&
+        data.lng is number && data.lng >= -180 && data.lng <= 180 &&
+        data.accuracyMeters is number && data.accuracyMeters >= 0 &&
+        data.distanceFromSiteMeters is number && data.distanceFromSiteMeters >= 0 &&
+        data.withinGeofence is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPayout(data) {
+      return data.keys().hasAll(['id', 'taskId', 'taskTitle', 'workerUid', 'workerName', 'amountInr', 'txRef', 'approvedByUid', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'taskId', 'taskTitle', 'workerUid', 'workerName', 'amountInr', 'txRef', 'approvedByUid', 'status', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.taskId) &&
+        data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 140 &&
+        isValidId(data.workerUid) &&
+        data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 100 &&
+        data.amountInr is number && data.amountInr >= 0 && data.amountInr <= 1000000 &&
+        data.txRef is string && data.txRef.size() >= 1 && data.txRef.size() <= 80 &&
+        isValidId(data.approvedByUid) &&
+        data.status == 'released' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientUid', 'category', 'title', 'message', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'recipientUid', 'category', 'title', 'message', 'taskId', 'read', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+        data.category in ['task_assigned', 'gps_alert', 'proof_submitted', 'payout_released', 'proof_rejected', 'system_rule'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        (!('taskId' in data) || (data.taskId is string && data.taskId.size() <= 128)) &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAutomationRule(data) {
+      return data.keys().hasAll(['id', 'name', 'trigger', 'enabled', 'thresholdValue', 'channel', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'trigger', 'enabled', 'thresholdValue', 'channel', 'updatedByUid', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.trigger in ['on_proof_submit', 'on_geofence_breach', 'on_payout_release', 'on_task_overdue', 'on_proof_reject'] &&
+        data.enabled is bool &&
+        data.thresholdValue is number && data.thresholdValue >= 0 && data.thresholdValue <= 100000 &&
+        data.channel in ['in_app_admin', 'in_app_worker', 'both'] &&
+        isValidId(data.updatedByUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerReview(data) {
+      return data.keys().hasAll(['id', 'workerUid', 'workerName', 'authorUid', 'authorName', 'rating', 'workQualityTag', 'comment', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'workerUid', 'workerName', 'authorUid', 'authorName', 'rating', 'workQualityTag', 'comment', 'taskId', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.workerUid) &&
+        data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 100 &&
+        isValidId(data.authorUid) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        data.workQualityTag is string && data.workQualityTag.size() >= 1 && data.workQualityTag.size() <= 60 &&
+        data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 500 &&
+        (!('taskId' in data) || (isValidId(data.taskId))) &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isAdmin() && isValidAdminRole(incoming()) && incoming().uid == userId;
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdminOrSupervisor());
+      allow list: if isAdminOrSupervisor();
+      allow create: if isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(userId) && incoming().role in ['worker', 'customer'] && incoming().active == true)
+        );
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            existing().role in ['worker', 'customer'] &&
+            incoming().role in ['worker', 'customer'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'department', 'hourlyRateInr', 'avatarColor', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create, update: if isValidId(userId) && isValidId(docId) && docId == 'info' &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == userId &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    match /worker_profiles/{userId} {
+      allow get, list: if true;
+      allow create: if isValidId(userId) && isValidWorkerShowcase(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (isOwner(userId) && incoming().verified == false));
+      allow update: if isValidId(userId) && isValidWorkerShowcase(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(userId) && incoming().verified == existing().verified && incoming().rating == existing().rating && incoming().reviewsCount == existing().reviewsCount)
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && (
+        isAdminOrSupervisor() ||
+        (isSignedIn() && (existing().assignedToUid == request.auth.uid || existing().createdByUid == request.auth.uid))
+      );
+      allow list: if isAdminOrSupervisor() ||
+        (isSignedIn() && (resource.data.assignedToUid == request.auth.uid || resource.data.createdByUid == request.auth.uid));
+      allow create: if isValidId(taskId) && isSignedIn() &&
+        isValidFieldTask(incoming()) &&
+        incoming().id == taskId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdminOrSupervisor() || incoming().status == 'assigned');
+      allow update: if isValidId(taskId) && isValidFieldTask(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdminOrSupervisor() ||
+          (
+            isSignedIn() &&
+            existing().assignedToUid == request.auth.uid &&
+            existing().status != 'approved_paid' &&
+            incoming().status in ['in_progress', 'pending_verification'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'beforePhotoUrl', 'beforePhotoMeta', 'beforeCapturedAt', 'beforeLat', 'beforeLng', 'beforeDistanceMeters',
+              'afterPhotoUrl', 'afterPhotoMeta', 'afterCapturedAt', 'afterLat', 'afterLng', 'afterDistanceMeters',
+              'workerNotes', 'durationMinutes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(taskId) && isAdmin();
+    }
+
+    match /worker_locations/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdminOrSupervisor());
+      allow list: if isAdminOrSupervisor() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create, update: if isValidId(userId) &&
+        (isOwner(userId) || isAdmin()) &&
+        isValidWorkerLocation(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /gps_logs/{logId} {
+      allow get: if isValidId(logId) && (isAdminOrSupervisor() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdminOrSupervisor() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(logId) && isSignedIn() &&
+        isValidGpsLog(incoming()) &&
+        incoming().id == logId &&
+        (isAdmin() || incoming().uid == request.auth.uid) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /payouts/{payoutId} {
+      allow get: if isValidId(payoutId) && (isAdminOrSupervisor() || (isSignedIn() && existing().workerUid == request.auth.uid));
+      allow list: if isAdminOrSupervisor() || (isSignedIn() && resource.data.workerUid == request.auth.uid);
+      allow create: if isValidId(payoutId) && isAdminOrSupervisor() &&
+        isValidPayout(incoming()) &&
+        incoming().id == payoutId &&
+        incoming().approvedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/tasks/$(incoming().taskId));
+      allow update, delete: if false;
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (
+        isAdminOrSupervisor() ||
+        (isSignedIn() && existing().recipientUid == request.auth.uid)
+      );
+      allow list: if isAdminOrSupervisor() ||
+        (isSignedIn() && resource.data.recipientUid == request.auth.uid);
+      allow create: if isValidId(notifId) && isSignedIn() &&
+        isValidNotification(incoming()) &&
+        incoming().id == notifId &&
+        incoming().createdAt == request.time &&
+        (isAdminOrSupervisor() || incoming().recipientUid == 'ADMIN_BROADCAST' || incoming().recipientUid == request.auth.uid);
+      allow update: if isValidId(notifId) && isValidNotification(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+        (isAdminOrSupervisor() || (isSignedIn() && existing().recipientUid == request.auth.uid));
+      allow delete: if isValidId(notifId) && isAdmin();
+    }
+
+    match /automation_rules/{ruleId} {
+      allow get: if isValidId(ruleId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(ruleId) && isAdmin() &&
+        isValidAutomationRule(incoming()) &&
+        incoming().id == ruleId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(ruleId) && isAdmin();
+    }
+
+    match /worker_reviews/{reviewId} {
+      allow get, list: if true;
+      allow create: if isValidId(reviewId) && isSignedIn() &&
+        isValidWorkerReview(incoming()) &&
+        incoming().id == reviewId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(reviewId) && (isAdmin() || (isSignedIn() && existing().authorUid == request.auth.uid));
+    }
+  }
+}

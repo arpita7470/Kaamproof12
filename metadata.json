@@ -1,0 +1,6 @@
+{
+  "name": "KaamProof",
+  "description": "Field workforce verification, GPS tracking, Before/After photo proof portal, and escrow payout management platform.",
+  "requestFramePermissions": ["geolocation", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
