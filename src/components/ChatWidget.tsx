@@ -110,7 +110,17 @@ export function ChatWidget() {
         }),
       });
 
-      const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
+      const isJson = (res.headers.get('content-type') || '').includes('application/json');
+      if (!isJson && (res.status === 404 || res.status === 405 || res.status === 200)) {
+        throw new Error(
+          'AI Chatbot server (/api/chat) is host par available nahi hai. Kripya app ko Node server ke saath (npm start / AI Studio preview ya Publish) chalayein.',
+        );
+      }
+
+      const data = (isJson ? await res.json().catch(() => ({})) : {}) as {
+        reply?: string;
+        error?: string;
+      };
       if (!res.ok || !data.reply) {
         throw new Error(data.error || 'Could not get a response right now. Please try again.');
       }

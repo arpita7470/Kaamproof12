@@ -304,20 +304,42 @@ export async function uploadProofImageToServer(params: {
   phase: 'before' | 'after';
   workerUid: string;
 }): Promise<{ url: string; sha256: string; sizeBytes: number; uploadedAt: string }> {
-  const res = await fetch('/api/uploads/proof', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  if (!res.ok) {
-    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(errBody.error || 'Failed to upload proof photo to server.');
+  try {
+    const res = await fetch('/api/uploads/proof', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const isJson = (res.headers.get('content-type') || '').includes('application/json');
+    if (isJson) {
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || 'Failed to upload proof photo to server.');
+      }
+      return (await res.json()) as {
+        url: string;
+        sha256: string;
+        sizeBytes: number;
+        uploadedAt: string;
+      };
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
+      throw err;
+    }
   }
-  return (await res.json()) as {
-    url: string;
-    sha256: string;
-    sizeBytes: number;
-    uploadedAt: string;
+
+  // Fallback for static-only hosts where /api/uploads/proof is unavailable
+  let sha256 = Date.now().toString(16);
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(params.imageBase64));
+    sha256 = Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return {
+    url: params.imageBase64,
+    sha256,
+    sizeBytes: Math.round((params.imageBase64.length * 3) / 4),
+    uploadedAt: new Date().toISOString(),
   };
 }
 
@@ -326,15 +348,39 @@ export async function triggerServerReportExport(
   filenamePrefix: string,
   rows: Record<string, unknown>[],
 ): Promise<void> {
-  const res = await fetch('/api/reports/export', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ format, filenamePrefix, rows }),
-  });
-  if (!res.ok) {
-    throw new Error('Failed to export report.');
+  let blob: Blob | null = null;
+  try {
+    const res = await fetch('/api/reports/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format, filenamePrefix, rows }),
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && !ct.includes('text/html')) {
+      blob = await res.blob();
+    }
+  } catch {
+    // Fall through to client-side download
   }
-  const blob = await res.blob();
+
+  if (!blob) {
+    if (format === 'json') {
+      blob = new Blob(
+        [JSON.stringify({ exportedAt: new Date().toISOString(), count: rows.length, rows }, null, 2)],
+        { type: 'application/json;charset=utf-8' },
+      );
+    } else {
+      const headers = rows.length > 0 ? Object.keys(rows[0]) : ['message'];
+      const esc = (v: unknown) => {
+        const s = v === null || v === undefined ? '' : String(v);
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const lines = [headers.map(esc).join(',')];
+      for (const r of rows) lines.push(headers.map((h) => esc(r[h])).join(','));
+      blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

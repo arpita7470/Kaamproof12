@@ -1,3 +1,5 @@
+import { handleLocalApiFallback } from './localFallback';
+
 const TOKEN_KEY = 'kaamproof_session_token';
 
 const listeners = new Set<() => void>();
@@ -35,6 +37,14 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+function isMissingBackendResponse(res: Response, isJson: boolean): boolean {
+  // Static-only hosts return either an HTML/text 404/405 OR an HTML 200 (SPA _redirects fallback)
+  if (!isJson && (res.status === 404 || res.status === 405 || res.status === 200 || res.status === 502 || res.status === 503)) {
+    return true;
+  }
+  return false;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: {
@@ -43,6 +53,7 @@ export async function apiRequest<T>(
   } = {},
 ): Promise<T> {
   const token = getStoredToken();
+  const method = options.method || (options.body !== undefined ? 'POST' : 'GET');
   const headers: Record<string, string> = {};
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -51,17 +62,28 @@ export async function apiRequest<T>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(path, {
-    method: options.method || (options.body !== undefined ? 'POST' : 'GET'),
-    headers,
-    credentials: 'same-origin',
-    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    });
+  } catch {
+    // If server is unreachable (static preview or offline), handle cleanly via local store
+    return handleLocalApiFallback<T>(path, method, options.body, token);
+  }
 
   const contentType = res.headers.get('content-type') || '';
-  const data = contentType.includes('application/json')
-    ? await res.json().catch(() => ({}))
-    : {};
+  const isJson = contentType.includes('application/json');
+
+  // Static-only deploy (HTML 404 or SPA index.html 200 returned for /api/*)
+  if (isMissingBackendResponse(res, isJson)) {
+    return handleLocalApiFallback<T>(path, method, options.body, token);
+  }
+
+  const data = isJson ? await res.json().catch(() => ({})) : {};
 
   if (!res.ok) {
     const errMsg =
