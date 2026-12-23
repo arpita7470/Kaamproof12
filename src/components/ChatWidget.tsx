@@ -113,7 +113,7 @@ export function ChatWidget() {
       const isJson = (res.headers.get('content-type') || '').includes('application/json');
       if (!isJson && (res.status === 404 || res.status === 405 || res.status === 200)) {
         throw new Error(
-          'AI Chatbot server (/api/chat) is host par available nahi hai. Kripya app ko Node server ke saath (npm start / AI Studio preview ya Publish) chalayein.',
+          'AI Chatbot route (/api/chat) abhi live nahi hai. Latest code GitHub par push karke Vercel mein Redeploy karein aur Settings > Environment Variables mein GEMINI_API_KEY add karein.',
         );
       }
 
