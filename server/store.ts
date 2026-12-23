@@ -123,6 +123,13 @@ export interface FieldTaskRecord {
   verifiedByUid?: string;
   verifiedAt?: string;
   payoutTxRef?: string;
+  paymentStatus?: 'pending_payment' | 'escrow_paid' | 'released';
+  paymentMethod?: 'upi' | 'card' | 'netbanking' | 'cash_on_proof';
+  paymentTxRef?: string;
+  paymentMeta?: string;
+  paidAmountInr?: number;
+  escrowFeeInr?: number;
+  paidAt?: string;
   durationMinutes?: number;
   createdAt: string;
   updatedAt: string;
@@ -857,6 +864,90 @@ function buildDefaultDatabase(): DatabaseSchema {
 
 let dbCache: DatabaseSchema | null = null;
 
+export function getConfiguredAdminEmail(): string {
+  const fromEnv = normalizeEmail(process.env.ADMIN_EMAIL);
+  return isValidEmail(fromEnv) ? fromEnv : BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+}
+
+export function ensureBackendAdminAccount(db: DatabaseSchema): boolean {
+  const adminEmail = getConfiguredAdminEmail();
+  const adminPassword = String(process.env.ADMIN_PASSWORD ?? '');
+  if (!adminPassword || adminPassword.length < 6) {
+    return false;
+  }
+
+  const nowIso = new Date().toISOString();
+  const existing = Object.values(db.accounts).find((a) => a.email === adminEmail);
+  if (existing) {
+    let changed = false;
+    if (!verifyPassword(adminPassword, existing.passwordHash)) {
+      existing.passwordHash = hashPassword(adminPassword);
+      changed = true;
+    }
+    const existingProfile = db.users[existing.uid];
+    if (!existingProfile) {
+      db.users[existing.uid] = {
+        uid: existing.uid,
+        displayName: existing.displayName || 'KaamProof Admin',
+        role: 'admin',
+        department: 'Operations Command',
+        active: true,
+        hourlyRateInr: 850,
+        avatarColor: '#14261e',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      changed = true;
+    } else if (existingProfile.role !== 'admin' || !existingProfile.active) {
+      existingProfile.role = 'admin';
+      existingProfile.active = true;
+      existingProfile.updatedAt = nowIso;
+      changed = true;
+    }
+    if (!db.privateInfo[existing.uid]) {
+      db.privateInfo[existing.uid] = {
+        uid: existing.uid,
+        email: adminEmail,
+        phone: '',
+        upiId: '',
+        employeeCode: 'KP-ADMIN-01',
+        updatedAt: nowIso,
+      };
+      changed = true;
+    }
+    return changed;
+  }
+
+  const uid = 'usr_admin_owner';
+  db.accounts[uid] = {
+    uid,
+    email: adminEmail,
+    displayName: 'KaamProof Admin',
+    passwordHash: hashPassword(adminPassword),
+    createdAt: nowIso,
+  };
+  db.users[uid] = {
+    uid,
+    displayName: 'KaamProof Admin',
+    role: 'admin',
+    department: 'Operations Command',
+    active: true,
+    hourlyRateInr: 850,
+    avatarColor: '#14261e',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  db.privateInfo[uid] = {
+    uid,
+    email: adminEmail,
+    phone: '',
+    upiId: '',
+    employeeCode: 'KP-ADMIN-01',
+    updatedAt: nowIso,
+  };
+  return true;
+}
+
 export function getDb(): DatabaseSchema {
   if (dbCache) return dbCache;
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -879,12 +970,16 @@ export function getDb(): DatabaseSchema {
         notifications: parsed.notifications ?? defaults.notifications,
         automationRules: parsed.automationRules ?? defaults.automationRules,
       };
+      if (ensureBackendAdminAccount(dbCache)) {
+        saveDb(dbCache);
+      }
       return dbCache;
     } catch (err) {
       console.warn('Corrupt database file detected, rebuilding defaults:', err);
     }
   }
   dbCache = buildDefaultDatabase();
+  ensureBackendAdminAccount(dbCache);
   saveDb(dbCache);
   return dbCache;
 }

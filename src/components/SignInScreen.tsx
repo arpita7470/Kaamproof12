@@ -242,6 +242,10 @@ export function SignInScreen({
 
             <div className="pt-4 border-t border-[#e5e0d5] space-y-1.5 text-xs text-[#5c665f]">
               <p>
+                Admin access is pre-provisioned from the backend — public Sign Up is disabled for
+                this portal.
+              </p>
+              <p>
                 Location tracking activates only with explicit worker consent during active check-ins.
               </p>
               <p>

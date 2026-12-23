@@ -86,6 +86,7 @@ export default function App() {
     useState<AccountSignupType>('customer');
   const [seeding, setSeeding] = useState(false);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const lastRoutedSessionRef = React.useRef<string | null>(null);
 
   const openAuthModal = (
     mode: AuthModalMode = 'signin',
@@ -102,12 +103,28 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  // Close sign-in dialog automatically once authenticated and profile synced cleanly
+  // Close sign-in dialog automatically once authenticated and route to the user's dedicated platform
   useEffect(() => {
-    if (user && profile && !authError && showSignInModal) {
+    if (!user || !profile) {
+      lastRoutedSessionRef.current = null;
+      return;
+    }
+    if (!authError && showSignInModal) {
       setShowSignInModal(false);
     }
-  }, [user, profile, authError, showSignInModal]);
+    const routeKey = `${user.uid}:${effectiveRole}`;
+    if (lastRoutedSessionRef.current !== routeKey) {
+      lastRoutedSessionRef.current = routeKey;
+      if (effectiveRole === 'admin' || effectiveRole === 'supervisor') {
+        setActivePortal('operations');
+        setOpsSection('overview');
+      } else if (effectiveRole === 'worker') {
+        setActivePortal('worker_portal');
+      } else {
+        setActivePortal('find_pro');
+      }
+    }
+  }, [user, profile, effectiveRole, authError, showSignInModal]);
 
   // Keep selected proof modal task synchronized with live server updates
   const liveSelectedTask = useMemo(() => {
@@ -179,15 +196,52 @@ export default function App() {
   ];
 
   const isOpsAuthorized = Boolean(user && profile && (isRealAdmin || profile.role === 'supervisor'));
+  const isSignedInWorker = Boolean(user && profile && effectiveRole === 'worker');
+  const isSignedInCustomer = Boolean(user && profile && effectiveRole === 'customer');
+  const isSignedInAdmin = Boolean(user && profile && (effectiveRole === 'admin' || effectiveRole === 'supervisor'));
 
-  const topNavItems: Array<{ id: PortalTab; label: string }> = [
-    { id: 'find_pro', label: 'Find a pro' },
-    { id: 'photo_proof', label: 'Photo proof' },
-    { id: 'payments', label: 'Payments' },
-    { id: 'feedback', label: 'Feedback' },
-    { id: 'worker_portal', label: 'For pros' },
-    { id: 'operations', label: 'Operations' },
-  ];
+  const unpaidCustomerCount = useMemo(() => {
+    if (!user) return 0;
+    return tasks.filter(
+      (t) =>
+        t.createdByUid === user.uid &&
+        t.status !== 'approved_paid' &&
+        t.paymentStatus !== 'escrow_paid' &&
+        t.paymentStatus !== 'released',
+    ).length;
+  }, [user, tasks]);
+
+  // Distinct platform navigation bar for each user role
+  const topNavItems: Array<{ id: PortalTab; label: string; badge?: number }> = isSignedInAdmin
+    ? [
+        { id: 'operations', label: 'Admin Portal', badge: metrics.pendingAudit || undefined },
+        { id: 'photo_proof', label: 'Proof Audit' },
+        { id: 'payments', label: 'Payments & Ledger' },
+        { id: 'find_pro', label: 'Workers Directory' },
+        { id: 'feedback', label: 'Reviews' },
+      ]
+    : isSignedInWorker
+      ? [
+          { id: 'worker_portal', label: 'Worker Desk' },
+          { id: 'photo_proof', label: 'My Jobs & Proof' },
+          { id: 'payments', label: 'Earnings & UPI' },
+          { id: 'feedback', label: 'My Reviews' },
+        ]
+      : isSignedInCustomer
+        ? [
+            { id: 'find_pro', label: 'Find a Pro' },
+            { id: 'photo_proof', label: 'Track & Proof' },
+            { id: 'payments', label: 'Pay & Receipts', badge: unpaidCustomerCount || undefined },
+            { id: 'feedback', label: 'Give Feedback' },
+          ]
+        : [
+            { id: 'find_pro', label: 'Find a pro' },
+            { id: 'photo_proof', label: 'Photo proof' },
+            { id: 'payments', label: 'Payments' },
+            { id: 'feedback', label: 'Feedback' },
+            { id: 'worker_portal', label: 'For pros' },
+            { id: 'operations', label: 'Admin' },
+          ];
 
   return (
     <div className="min-h-screen bg-[#f7f4ee] text-[#14261e] flex flex-col">
@@ -245,13 +299,11 @@ export default function App() {
                   }`}
                 >
                   <span>{item.label}</span>
-                  {item.id === 'operations' &&
-                    isOpsAuthorized &&
-                    metrics.pendingAudit + unreadNotifs > 0 && (
-                      <span className="font-mono text-[10px] text-[#eb6a48] font-bold tabular-nums">
-                        ({metrics.pendingAudit || unreadNotifs})
-                      </span>
-                    )}
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="font-mono text-[10px] text-[#eb6a48] font-bold tabular-nums">
+                      ({item.badge})
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -348,6 +400,82 @@ export default function App() {
               >
                 <X className="w-3.5 h-3.5" />
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dedicated Role Platform Identity Bar */}
+      {user && profile && (
+        <div
+          className={`px-6 py-2.5 border-b no-print ${
+            isSignedInAdmin
+              ? 'bg-[#14261e] text-white border-[#1f3b2e]'
+              : isSignedInWorker
+                ? 'bg-[#115e4d] text-white border-[#0d4a3c]'
+                : 'bg-[#fdfbf7] text-[#14261e] border-[#e5e0d5]'
+          }`}
+        >
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] font-bold shrink-0 ${
+                  isSignedInAdmin
+                    ? 'bg-[#eb6a48] text-white'
+                    : isSignedInWorker
+                      ? 'bg-white text-[#115e4d]'
+                      : 'bg-[#eb6a48] text-white'
+                }`}
+              >
+                {isSignedInAdmin
+                  ? 'Admin Portal'
+                  : isSignedInWorker
+                    ? 'Worker Platform'
+                    : 'Customer Platform'}
+              </span>
+              <span
+                className={`truncate ${
+                  isSignedInAdmin || isSignedInWorker ? 'text-[#e2eee9]' : 'text-[#49554d]'
+                }`}
+              >
+                {isSignedInAdmin
+                  ? `Full control · ${tasks.length} bookings · ${metrics.pendingAudit} awaiting proof audit`
+                  : isSignedInWorker
+                    ? 'Manage your trade profile, live GPS check-ins, Before/After proof & UPI payouts'
+                    : unpaidCustomerCount > 0
+                      ? `${unpaidCustomerCount} booking${unpaidCustomerCount === 1 ? '' : 's'} ready for escrow payment`
+                      : 'Book verified pros with live GPS tracking & safe escrow checkout'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {isSignedInCustomer && (
+                <button
+                  type="button"
+                  onClick={() => setActivePortal('payments')}
+                  className="px-3 py-1 bg-[#eb6a48] hover:bg-[#d95836] text-white font-mono text-[10px] uppercase tracking-wider font-semibold cursor-pointer"
+                >
+                  {unpaidCustomerCount > 0 ? `Pay Now (${unpaidCustomerCount})` : 'Make Payment'}
+                </button>
+              )}
+              {isSignedInWorker && (
+                <button
+                  type="button"
+                  onClick={() => setActivePortal('photo_proof')}
+                  className="px-3 py-1 bg-[#eb6a48] hover:bg-[#d95836] text-white font-mono text-[10px] uppercase tracking-wider font-semibold cursor-pointer"
+                >
+                  Upload Proof
+                </button>
+              )}
+              {isRealAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewAsWorker(!previewAsWorker)}
+                  className="px-3 py-1 border border-white/30 hover:bg-white/10 text-white font-mono text-[10px] uppercase tracking-wider font-semibold cursor-pointer"
+                >
+                  {previewAsWorker ? 'Back to Admin' : 'Preview Worker'}
+                </button>
+              )}
             </div>
           </div>
         </div>

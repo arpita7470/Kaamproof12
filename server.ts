@@ -5,11 +5,11 @@ import path from 'node:path';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { CHAT_SYSTEM_INSTRUCTION, getGeminiClient } from './server/gemini.ts';
 import {
-  BOOTSTRAP_ADMIN_EMAIL,
   calculateDistanceMeters,
   clampNumber,
   clampText,
   createSessionToken,
+  getConfiguredAdminEmail,
   getDb,
   hashPassword,
   hashToken,
@@ -323,6 +323,14 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const adminEmail = getConfiguredAdminEmail();
+    if (cleanEmail === adminEmail) {
+      res.status(403).json({
+        error: 'Admin accounts cannot be created via public Sign Up. Please sign in from the Admin portal.',
+      });
+      return;
+    }
+
     const db = getDb();
     const existing = Object.values(db.accounts).find((a) => a.email === cleanEmail);
     if (existing) {
@@ -332,16 +340,15 @@ async function startServer(): Promise<void> {
 
     const nowIso = new Date().toISOString();
     const uid = sanitizeId(`usr_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`);
-    const isBootstrapAdmin = cleanEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+    const isBootstrapAdmin = false;
     const chosenType = accountType === 'worker' ? 'worker' : 'customer';
-    const role: UserRole = isBootstrapAdmin ? 'admin' : chosenType;
+    const role: UserRole = chosenType;
     const cleanName =
       clampText(displayName, 100) ||
       clampText(cleanEmail.split('@')[0], 100) ||
       (chosenType === 'customer' ? 'KaamProof Customer' : 'Field Member');
-    const cleanRate = isBootstrapAdmin
-      ? 850
-      : chosenType === 'customer'
+    const cleanRate =
+      chosenType === 'customer'
         ? 0
         : clampNumber(hourlyRateInr ?? 450, 0, 100000);
     const chosenCategory = coerceCategory(category);
@@ -449,8 +456,8 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    // Ensure bootstrap admin always retains admin role
-    if (cleanEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && profile.role !== 'admin') {
+    // Ensure configured backend admin always retains admin role
+    if (cleanEmail === getConfiguredAdminEmail() && profile.role !== 'admin') {
       profile.role = 'admin';
       profile.updatedAt = new Date().toISOString();
     }
@@ -953,6 +960,70 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, task });
   });
 
+  app.post('/api/tasks/:id/pay', requireAuth, (req: AuthRequest, res) => {
+    const db = getDb();
+    const taskId = sanitizeId(req.params.id);
+    const task = db.tasks[taskId];
+    if (!task) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    if (!isOpsRole(req.authProfile!.role) && task.createdByUid !== req.authUid!) {
+      res.status(403).json({ error: 'Only the customer who booked this job can make this payment.' });
+      return;
+    }
+    if (task.status === 'approved_paid' || task.paymentStatus === 'released') {
+      res.status(400).json({ error: 'This booking has already been settled and paid out.' });
+      return;
+    }
+
+    const rawMethod = String(req.body?.method || 'upi');
+    const method =
+      rawMethod === 'card' || rawMethod === 'netbanking' || rawMethod === 'cash_on_proof'
+        ? rawMethod
+        : 'upi';
+    const paymentMeta = clampText(req.body?.paymentMeta || '', 120);
+    const escrowFeeInr = method === 'cash_on_proof' ? 0 : Math.round(task.payoutInr * 0.05);
+    const paidAmountInr = task.payoutInr + escrowFeeInr;
+    const txRef = `KP-ESC-${Date.now().toString(36).toUpperCase()}`;
+    const nowIso = new Date().toISOString();
+
+    task.paymentStatus = 'escrow_paid';
+    task.paymentMethod = method;
+    task.paymentTxRef = txRef;
+    task.paymentMeta =
+      paymentMeta ||
+      (method === 'upi'
+        ? 'UPI Escrow'
+        : method === 'card'
+          ? 'Card Payment'
+          : method === 'netbanking'
+            ? 'Net Banking'
+            : 'Cash After Proof');
+    task.paidAmountInr = paidAmountInr;
+    task.escrowFeeInr = escrowFeeInr;
+    task.paidAt = nowIso;
+    task.updatedAt = nowIso;
+
+    addNotification(db, {
+      recipientUid: task.assignedToUid,
+      category: 'payout_released',
+      title: `Escrow Payment Secured · ₹${task.payoutInr}`,
+      message: `${req.authProfile!.displayName} secured payment for "${task.title}" (${txRef}). Upload Before & After proof to receive payout.`,
+      taskId: task.id,
+    });
+    addNotification(db, {
+      recipientUid: 'ADMIN_BROADCAST',
+      category: 'payout_released',
+      title: `Customer Paid Escrow · ₹${paidAmountInr}`,
+      message: `${req.authProfile!.displayName} paid via ${method.toUpperCase()} for "${task.title}" (${txRef}).`,
+      taskId: task.id,
+    });
+
+    saveDb(db);
+    res.json({ ok: true, txRef, paidAmountInr, escrowFeeInr, task });
+  });
+
   app.post('/api/tasks/:id/approve', requireAuth, requireOps, (req: AuthRequest, res) => {
     const db = getDb();
     const taskId = sanitizeId(req.params.id);
@@ -970,6 +1041,7 @@ async function startServer(): Promise<void> {
     const payoutId = sanitizeId(`pay_${task.id}_${Date.now()}`);
 
     task.status = 'approved_paid';
+    task.paymentStatus = 'released';
     task.reviewNotes = clampText(
       req.body?.reviewNotes || 'Before/After work verified on-site. Payment released.',
       600,

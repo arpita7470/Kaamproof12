@@ -550,6 +550,26 @@ export async function submitAfterPhotoProof(params: {
   notifyWorkspaceChanged();
 }
 
+export async function payForTaskEscrow(params: {
+  taskId: string;
+  method: 'upi' | 'card' | 'netbanking' | 'cash_on_proof';
+  paymentMeta: string;
+}): Promise<{ txRef: string; paidAmountInr: number; escrowFeeInr: number }> {
+  const res = await apiRequest<{
+    txRef: string;
+    paidAmountInr: number;
+    escrowFeeInr: number;
+  }>(`/api/tasks/${encodeURIComponent(params.taskId)}/pay`, {
+    method: 'POST',
+    body: {
+      method: params.method,
+      paymentMeta: params.paymentMeta,
+    },
+  });
+  notifyWorkspaceChanged();
+  return res;
+}
+
 export async function approveTaskAndReleasePayout(params: {
   task: FieldTask;
   adminUid: string;

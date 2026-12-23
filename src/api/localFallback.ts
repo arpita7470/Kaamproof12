@@ -889,6 +889,43 @@ export async function handleLocalApiFallback<T>(
     return { ok: true, task } as T;
   }
 
+  const payMatch = path.match(/^\/api\/tasks\/([^/]+)\/pay$/);
+  if (payMatch && method === 'POST') {
+    const task = db.tasks[decodeURIComponent(payMatch[1])];
+    if (!task) throw httpError(404, 'Booking not found.');
+    if (!ops && task.createdByUid !== uid) {
+      throw httpError(403, 'Only the customer who booked this job can make this payment.');
+    }
+    const rawMethod = String(payload.method || 'upi');
+    const payMethod = (
+      rawMethod === 'card' || rawMethod === 'netbanking' || rawMethod === 'cash_on_proof'
+        ? rawMethod
+        : 'upi'
+    ) as 'upi' | 'card' | 'netbanking' | 'cash_on_proof';
+    const escrowFeeInr = payMethod === 'cash_on_proof' ? 0 : Math.round(task.payoutInr * 0.05);
+    const paidAmountInr = task.payoutInr + escrowFeeInr;
+    const txRef = `KP-ESC-${Date.now().toString(36).toUpperCase()}`;
+
+    task.paymentStatus = 'escrow_paid';
+    task.paymentMethod = payMethod;
+    task.paymentTxRef = txRef;
+    task.paymentMeta = clampText(String(payload.paymentMeta || payMethod.toUpperCase()), 120);
+    task.paidAmountInr = paidAmountInr;
+    task.escrowFeeInr = escrowFeeInr;
+    task.paidAt = nowIso;
+    task.updatedAt = nowIso;
+
+    addNotification(db, {
+      recipientUid: task.assignedToUid,
+      category: 'payout_released',
+      title: `Escrow Payment Secured · ₹${task.payoutInr}`,
+      message: `${profile.displayName} secured payment (${txRef}) for "${task.title}".`,
+      taskId: task.id,
+    });
+    writeDb(db);
+    return { ok: true, txRef, paidAmountInr, escrowFeeInr, task } as T;
+  }
+
   const approveMatch = path.match(/^\/api\/tasks\/([^/]+)\/approve$/);
   if (approveMatch && method === 'POST') {
     if (!ops) throw httpError(403, 'Admin access required.');
@@ -896,6 +933,7 @@ export async function handleLocalApiFallback<T>(
     if (!task) throw httpError(404, 'Task not found.');
     const txRef = `KP-PAY-${Date.now().toString(36).toUpperCase()}`;
     task.status = 'approved_paid';
+    task.paymentStatus = 'released';
     task.reviewNotes = clampText(String(payload.reviewNotes || 'Verified & released.'), 600);
     task.payoutTxRef = txRef;
     task.verifiedByUid = uid;

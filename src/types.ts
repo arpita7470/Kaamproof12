@@ -91,6 +91,13 @@ export interface FieldTask {
   verifiedByUid?: string;
   verifiedAt?: string;
   payoutTxRef?: string;
+  paymentStatus?: 'pending_payment' | 'escrow_paid' | 'released';
+  paymentMethod?: 'upi' | 'card' | 'netbanking' | 'cash_on_proof';
+  paymentTxRef?: string;
+  paymentMeta?: string;
+  paidAmountInr?: number;
+  escrowFeeInr?: number;
+  paidAt?: string;
   durationMinutes?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
