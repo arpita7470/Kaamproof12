@@ -98,10 +98,14 @@ export function ChatWidget() {
     setInput('');
     setLoading(true);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           messages: nextHistory
             .filter((m) => m.id !== 'welcome')
@@ -116,13 +120,16 @@ export function ChatWidget() {
           'AI Chatbot route (/api/chat) abhi live nahi hai. Latest code GitHub par push karke Vercel mein Redeploy karein aur Settings > Environment Variables mein GEMINI_API_KEY add karein.',
         );
       }
+      if (!isJson && res.status === 504) {
+        throw new Error('Server response timed out. Kripya chhota sawaal poochkar phir se try karein.');
+      }
 
       const data = (isJson ? await res.json().catch(() => ({})) : {}) as {
         reply?: string;
         error?: string;
       };
       if (!res.ok || !data.reply) {
-        throw new Error(data.error || 'Could not get a response right now. Please try again.');
+        throw new Error(data.error || `Could not get a response (${res.status}). Please try again.`);
       }
 
       setMessages((prev) => [
@@ -134,8 +141,12 @@ export function ChatWidget() {
         },
       ]);
     } catch (err) {
-      const errText =
-        err instanceof Error ? err.message : 'Network error. Please try asking again.';
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      const errText = isAbort
+        ? 'Response took too long. Kripya ek baar phir try karein.'
+        : err instanceof Error
+          ? err.message
+          : 'Network error. Please try asking again.';
       setMessages((prev) => [
         ...prev,
         {
@@ -146,6 +157,7 @@ export function ChatWidget() {
         },
       ]);
     } finally {
+      window.clearTimeout(timeoutId);
       setLoading(false);
     }
   };

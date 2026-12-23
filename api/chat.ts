@@ -120,13 +120,29 @@ export default async function handler(
               : { type: 'model_output' as const, content: [{ type: 'text' as const, text: m.text }] },
           );
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input,
-      system_instruction: CHAT_SYSTEM_INSTRUCTION,
-      generation_config: { thinking_level: 'low' },
-      store: false,
-    });
+    let interaction;
+    try {
+      interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input,
+        system_instruction: CHAT_SYSTEM_INSTRUCTION,
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+      });
+    } catch (primaryErr) {
+      const msg = primaryErr instanceof Error ? primaryErr.message : '';
+      if (msg.includes('NOT_FOUND') || msg.includes('404')) {
+        interaction = await ai.interactions.create({
+          model: 'gemini-helium',
+          input,
+          system_instruction: CHAT_SYSTEM_INSTRUCTION,
+          generation_config: { thinking_level: 'minimal' },
+          store: false,
+        });
+      } else {
+        throw primaryErr;
+      }
+    }
 
     const reply = interaction.output_text?.trim();
     if (!reply) {
